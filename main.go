@@ -1,35 +1,53 @@
+// TL-Schema Explorer is a native desktop app, built with mygo's native
+// UI, for searching the Telegram API schema: methods, constructors,
+// types, documentation and a live API playground example.
 package main
 
 import (
 	"embed"
-	"flag"
 	"fmt"
+	"io/fs"
 	"log"
-	"net/http"
+
+	"github.com/egoist/mygo"
+
+	"github.com/tjhorner/schema.tl/internal/schema"
+	"github.com/tjhorner/schema.tl/internal/uiapp"
 )
 
-var (
-	//go:embed css docs fonts img js resources views index.html
-	rootfs embed.FS
+// The schema data, its documentation and the UI's image assets are all
+// embedded.
+//
+//go:embed resources
+var resourcesFS embed.FS
 
-	host string
-	port uint
-)
-
-func init() {
-	flag.StringVar(&host, "host", "", "listening host")
-	flag.UintVar(&port, "port", 8080, "listening port")
-}
+//go:embed docs
+var docsFS embed.FS
 
 func main() {
-	flag.Parse()
-
-	addr := fmt.Sprintf("%s:%d", host, port)
-	if host == "" {
-		host = "localhost"
+	resources, err := fs.Sub(resourcesFS, "resources")
+	if err != nil {
+		log.Fatal(err)
 	}
-	fmt.Printf("Listening in [%s]. Please open http://%s:%d in browser to enjoy yourself.\n", addr, host, port)
+	docs, err := fs.Sub(docsFS, "docs")
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	http.Handle("/", http.FileServer(http.FS(rootfs)))
-	log.Fatal(http.ListenAndServe(addr, nil))
+	sch, err := schema.Load(resources, docs)
+	if err != nil {
+		log.Fatalf("load schema: %v", err)
+	}
+
+	app, err := uiapp.New(sch, resources)
+	if err != nil {
+		log.Fatalf("build app: %v", err)
+	}
+
+	mygo.App.WhenReady(func() {
+		app.Run()
+	})
+	if err := mygo.App.Run(); err != nil {
+		fmt.Println(err)
+	}
 }

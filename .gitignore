@@ -16,3 +16,9 @@
 .idea
 tl-explorer
 release/
+
+# mygo desktop app
+build/
+.mygo/
+dist/
+/.deveco

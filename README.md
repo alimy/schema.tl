@@ -1,44 +1,44 @@
-# [TL-Schema Explorer](https://schema.horner.tj)
+# TL-Schema Explorer
 
-An AngularJS app to search and view the Telegram API TL-schema in a beautiful way.
+A native desktop app to search and view the Telegram API TL-schema in a beautiful way.
 
-![](https://i.imgur.com/akrelfR.png)
+Built with pure Go — [mygo](https://github.com/egoist/mygo)'s native UI toolkit (no WebView, no cgo) — it is a desktop port of the original [AngularJS web app](https://schema.horner.tj). The legacy web frontend lives in [`legacy/`](legacy).
 
 ## Features
 
 - Search and view TL-schema constructors, types, and methods
 - Community-driven documentation
 - Easy testing of constructors and methods with the playground
-- Easy access to `schema.json` and `schema.tl`
+- Easy access to `schema.json` and `schema.tl` (via the system save dialog)
 - Always up-to-date
 
 ### Search
 
-Search is blazing fast since everything is local.
-
-![](https://user-images.githubusercontent.com/2646487/52002101-eef02580-2475-11e9-8277-b80f118f87dd.png)
+Search is blazing fast since everything is local: type-ahead over all methods, constructors and types with keyboard navigation, plus the home page's alphabetical columns.
 
 ### Playground
 
-You can use the playground on constructor and method pages to easily test the API with [Telegram for Devs](https://tjhorner.com/webogram).
+Every constructor and method page has a playground that renders a live JSON example of the request as you edit its parameters, ready to test the API with [Telegram for Devs](https://tjhorner.com/webogram).
 
-![](https://user-images.githubusercontent.com/2646487/52001701-ea773d00-2474-11e9-8806-397278cb4387.png)
+## Development
+
+Requirements: Go 1.27+.
+
+```
+make dev      # run the app with hot reload
+make run      # go run .
+make build    # build a distributable for your platform
+make check    # format, vet and test
+```
+
+The schema data (`resources/schema.json`, `resources/schema.tl`) and its documentation (`docs/`) are embedded in the binary at build time.
 
 ### Updating the Schema
 
-There's a [GitHub Action](https://github.com/tjhorner/schema.tl/blob/master/.github/workflows/update-schema.yml) that checks for schema updates every hour and submits a PR updating the schema in this repo. Neat!
-
-~~If you find that the schema is out-of-date (check [here](https://github.com/zhukov/webogram/blob/master/app/js/lib/config.js)), you can submit a PR if I don't update it in a timely manner (I don't monitor it 24/7!):~~
-
-1. ~~Update the `SCHEMA_GLOBAL` and `LAYER_NUMBER` in [`js/schema.js`](https://github.com/tjhorner/schema.tl/blob/master/js/schema.js).~~
-2. ~~Replace [`resources/schema.json`](https://github.com/tjhorner/schema.tl/blob/master/resources/schema.json) with the current schema in JSON format (prettify it, pretty please).~~
-3. ~~Replace [`resources/schema.tl`](https://github.com/tjhorner/schema.tl/blob/master/resources/schema.tl) with the current schema in Type-Language format.~~
-4. ~~Update the layer number in [`index.html`](https://github.com/tjhorner/schema.tl/blob/master/index.html).~~
-
-~~That's it. Submit your PR and I'll accept it ASAP.~~
+1. Replace `resources/schema.json` with the current schema in JSON format.
+2. Replace `resources/schema.tl` with the current schema in Type-Language format.
+3. Rebuild.
 
 ### Documentation
 
-Anyone in the community can add documentation to constructors or methods. To do so, click the "Help document this method" button, make your changes, and submit a pull request. Simple as that!
-
-![](https://i.imgur.com/9vcRYxy.png)
+Anyone in the community can add documentation to constructors or methods. To do so, click the "Help document this method" button, make your changes, and submit a pull request against the `docs/` tree. Simple as that!
