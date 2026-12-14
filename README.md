@@ -2,7 +2,7 @@
 
 A native desktop app to search and view the Telegram API TL-schema in a beautiful way.
 
-Built with pure Go — [mygo](https://github.com/egoist/mygo)'s native UI toolkit (no WebView, no cgo) — it is a desktop port of the original [AngularJS web app](https://schema.horner.tj). The legacy web frontend lives in [`legacy/`](legacy).
+Built with Rust and [gpui-kit](https://github.com/longbridge/gpui-kit) (GPUI, gpui-fast backend — no WebView), it is a desktop port of the original [AngularJS web app](https://schema.horner.tj). The previous Go/mygo port lives in [`legacy-go/`](legacy-go).
 
 ## Features
 
@@ -22,13 +22,14 @@ Every constructor and method page has a playground that renders a live JSON exam
 
 ## Development
 
-Requirements: Go 1.27+.
+Requirements: Rust (stable), [just](https://justfile.systems), and the X11/Wayland development libraries your distro ships for GPUI (on Fedora: `sudo dnf install libxkbcommon-x11-devel`).
 
 ```
-make dev      # run the app with hot reload
-make run      # go run .
-make build    # build a distributable for your platform
-make check    # format, vet and test
+just run       # run the app (debug)
+just build     # build in release mode
+just test      # run the unit tests
+just vet       # clippy, warnings fatal
+just check     # format, vet and test
 ```
 
 The schema data (`resources/schema.json`, `resources/schema.tl`) and its documentation (`docs/`) are embedded in the binary at build time.
