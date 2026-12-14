@@ -187,7 +187,7 @@ func (app *App) listingColumn(title, plural string, names []string, visible *ui.
 			return items
 		}, func(name string) string { return name }, func(name string, row ui.ListRow) {
 			if name == moreRow {
-				ui.Link("more", "").Style(moreRowSt).OnClick(func() {
+				ui.Link("more...", "").Style(moreRowSt).OnClick(func() {
 					visible.Set(min(visible.Get()+listingPage, len(names)))
 				})
 				return
