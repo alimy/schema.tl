@@ -144,7 +144,7 @@ func (app *App) Run() {
 		// system's rectangular ones hide.
 		HideWindowButtons: true,
 		Width:             1100,
-		Height:            800,
+		Height:            810,
 		MinWidth:          700,
 		MinHeight:         500,
 		Content:           ui.View(app.View),
