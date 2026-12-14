@@ -10,14 +10,16 @@ import (
 // header renders the blue top bar: the app name linking home, the
 // schema.json / schema.tl downloads and the global search box the web
 // app showed everywhere but the home page. The window has its system
-// title bar hidden (TitleBarHidden), so the header is the title bar:
-// a top band with the back/forward navigation beside the window
-// controls (bar), the content below, and all of it drags the window.
+// title bar hidden (TitleBarHidden) and its system window buttons
+// hidden too (HideWindowButtons), so the header is the title bar: a
+// top band with the circular back/forward navigation at the left and
+// the circular window controls at the right, the content below, and
+// all of it drags the window.
 func (app *App) header(bar ui.Reader[ui.TitleBar]) {
 	ui.Column().Style(headerStyle).DragWindow().Children(func() {
-		// The title-bar band: back and forward at the left, the
-		// system window controls at the right (the traffic lights at
-		// the left on macOS, which b.Left keeps clear of).
+		// The title-bar band: back and forward at the left, the window
+		// controls at the right (the room the system's took, had they
+		// shown, kept clear by the dynamic padding).
 		ui.Row().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			return s.Of(s.Width(s.Fill), s.Height(max(b.Height, 32)),
@@ -25,6 +27,12 @@ func (app *App) header(bar ui.Reader[ui.TitleBar]) {
 		})).Children(func() {
 			ui.BackButton(app.Router).Style(navButtonStyle, s.MarginLeft(4))
 			ui.ForwardButton(app.Router).Style(navButtonStyle)
+
+			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.End), s.Gap(6)).Children(func() {
+				app.windowButton("Minimize", windowButtonStyle, app.minIcon, func() { app.win.Minimize() })
+				app.maximizeButton()
+				app.windowButton("Close", windowCloseStyle, app.closeIcon, func() { app.win.Close() })
+			})
 		})
 
 		ui.Row().Style(s.Padding(0, 20, 20, 20)).Children(func() {
@@ -45,6 +53,34 @@ func (app *App) header(bar ui.Reader[ui.TitleBar]) {
 					app.downloadLink("schema.tl")
 				})
 			})
+		})
+	})
+}
+
+// windowButton renders one of the circular title-bar window controls:
+// a 28×28 round button with a white glyph, the close button washing
+// red on hover and press.
+func (app *App) windowButton(label string, st s.Attr, icon *ui.SVG, onClick func()) {
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).
+		Style(s.Of(st, s.Cursor(s.CursorPointer))).
+		Children(func() { ui.Icon(icon).Style(s.Width(10), s.Height(10)) })
+}
+
+// maximizeButton renders the maximize/restore control, its glyph
+// following the window's state.
+func (app *App) maximizeButton() {
+	ui.ButtonBase().Label("Maximize").Tooltip("Maximize").OnClick(func() {
+		if app.maximized.Get() {
+			app.win.Unmaximize()
+		} else {
+			app.win.Maximize()
+		}
+	}).Style(s.Of(windowButtonStyle, s.Cursor(s.CursorPointer))).Children(func() {
+		ui.Show(app.maximized, func() {
+			ui.Icon(app.restoreIcon).Style(s.Width(10), s.Height(10))
+		})
+		ui.Show(func() bool { return !app.maximized.Get() }, func() {
+			ui.Icon(app.maxIcon).Style(s.Width(10), s.Height(10))
 		})
 	})
 }

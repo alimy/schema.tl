@@ -145,49 +145,69 @@ func (app *App) goToResult(r schema.SearchResult) {
 // type names, the columns filling the page under the hero.
 func (app *App) listings() {
 	ui.Row().Style(s.Of(listingStyle, s.Grow(1), s.Align(s.Stretch), s.Gap(30))).Children(func() {
-		app.listingColumn("METHODS", app.methodsSorted, app.showAllMethods, "/method/")
-		app.listingColumn("CONSTRUCTORS", app.constrSorted, app.showAllConstrs, "/constructor/")
-		app.listingColumn("TYPES", app.typesSorted, app.showAllTypes, "/type/")
+		app.listingColumn("METHODS", "Methods", app.methodsSorted, app.visibleMethods, "/method/")
+		app.listingColumn("CONSTRUCTORS", "Constructors", app.constrSorted, app.visibleConstrs, "/constructor/")
+		app.listingColumn("TYPES", "Types", app.typesSorted, app.visibleTypes, "/type/")
 	})
 }
 
-// listingColumn renders one of the three index columns: a heading and a
-// virtualized list of the first ten names alphabetically (all of them
-// once "Show all" is clicked). The list, not a For over every name,
-// keeps the page and the accessibility tree small however many rows
-// show: thousands of links in the tree froze the window for seconds on
-// click and on every return to the page, to the point the system
-// offered to force-quit the app.
-func (app *App) listingColumn(title string, names []string, showAll *ui.Signal[bool], prefix string) {
-	limit := 10
-	if len(names) < limit {
-		limit = len(names)
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start)).Children(func() {
-		ui.Text(title).Style(colHeadingSt)
-		ui.List(func() []string {
-			if showAll.Get() {
-				return names
+// How many names a listing column starts with, and how many each
+// "more" click or pull-up at the list's end adds.
+const (
+	listingStart = 10
+	listingPage  = 50
+)
+
+// moreRow is the sentinel list item that closes a listing column: the
+// "more" link revealing the next page of names. A NUL can't start a
+// schema name, so it never clashes with one.
+const moreRow = "\x00more"
+
+// listingColumn renders one of the three index columns: a heading
+// hovering which tells how many names it holds, and a virtualized list
+// of the first names alphabetically that grows by a page every
+// pull-up at its end or "more" click. The list, not a For over every
+// name, keeps the page and the accessibility tree small however many
+// rows show: thousands of links in the tree froze the window for
+// seconds on click and on every return to the page, to the point the
+// system offered to force-quit the app.
+func (app *App) listingColumn(title, plural string, names []string, visible *ui.Signal[int], prefix string) {
+	var list *ui.ListElement[string, string]
+	col := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start))
+	col.Children(func() {
+		ui.Text(title).Style(colHeadingSt).
+			Tooltip(fmt.Sprintf("%d %s", len(names), plural))
+
+		list = ui.List(func() []string {
+			n := min(visible.Get(), len(names))
+			items := append([]string(nil), names[:n]...)
+			if n < len(names) {
+				items = append(items, moreRow)
 			}
-			return names[:limit]
+			return items
 		}, func(name string) string { return name }, func(name string, row ui.ListRow) {
+			if name == moreRow {
+				ui.Link("more", "").Style(moreRowSt).OnClick(func() {
+					visible.Set(min(visible.Get()+listingPage, len(names)))
+				})
+				return
+			}
 			// A name wider than the column is cut with an ellipsis, and
 			// hovering it shows the whole name by it; a click opens its
 			// page as before.
 			ui.Link(name, prefix+name).
 				Style(s.Of(listItemSt, s.Width(s.Fill), s.MaxLines(1), s.Ellipsis("…"))).
 				TooltipTruncated()
-		}).Style(s.Of(s.Width(s.Fill), s.Dynamic(func() s.Attr {
-			if showAll.Get() {
-				return s.Grow(1) // expanded: fill the column, scrolling inside
-			}
-			return s.NoShrink(true) // ten rows tall, the Show all link right under
-		})))
-		ui.Show(func() bool { return !showAll.Get() }, func() {
-			ui.Link(fmt.Sprintf("Show all %d…", len(names)), "").
-				OnClick(func() { showAll.Set(true) }).
-				Style(s.Of(s.TextColor(colLink), s.FontSize(16), s.FontWeight(s.Bold), s.MarginTop(16)))
-		})
+		}).Style(s.Of(s.Width(s.Fill), s.Grow(1)))
+	})
+	// A pull-up at the list's end loads the next page: the list takes
+	// the wheel while it can still scroll, so this hears only the
+	// wheel it left at its end, the down-roll that pulls for more.
+	col.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY > 0 && list != nil && list.AtEnd() && visible.Get() < len(names) {
+			visible.Set(min(visible.Get()+listingPage, len(names)))
+		}
+		return false
 	})
 }
 

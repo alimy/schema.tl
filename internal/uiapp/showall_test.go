@@ -30,30 +30,30 @@ func loadRealApp(t *testing.T) *App {
 	return app
 }
 
-// TestShowAllFrames reproduces the freeze reported after clicking the
-// three "Show all" links: it opens every column fully and times the
-// frame that follows each click, then the frames after them, which
-// should not keep laying the 3,000+ rows out.
-func TestShowAllFrames(t *testing.T) {
+// TestListingFrames reproduces the freeze reported after opening the
+// three listing columns fully: it grows every column through its
+// pagination and times the frame that follows each step, then the
+// frames after them, which should not keep laying the 3,000+ rows out.
+func TestListingFrames(t *testing.T) {
 	app := loadRealApp(t)
 	tt := ui.NewTester(app.View, 1100, 800)
 	tt.Frame()
 
 	steps := []struct {
-		name string
-		open *ui.Signal[bool]
-		rows int
+		name    string
+		visible *ui.Signal[int]
+		rows    int
 	}{
-		{"methods", app.showAllMethods, len(app.methodsSorted)},
-		{"constructors", app.showAllConstrs, len(app.constrSorted)},
-		{"types", app.showAllTypes, len(app.typesSorted)},
+		{"methods", app.visibleMethods, len(app.methodsSorted)},
+		{"constructors", app.visibleConstrs, len(app.constrSorted)},
+		{"types", app.visibleTypes, len(app.typesSorted)},
 	}
 	for _, step := range steps {
 		start := time.Now()
-		step.open.Set(true)
+		step.visible.Set(step.rows)
 		tt.Frame()
 		elapsed := time.Since(start)
-		t.Logf("show all %s (%d rows): %v", step.name, step.rows, elapsed)
+		t.Logf("opening %s (%d rows): %v", step.name, step.rows, elapsed)
 		if elapsed > 2*time.Second {
 			t.Errorf("opening %s took %v, over the 2s budget", step.name, elapsed)
 		}

@@ -22,3 +22,5 @@ build/
 .mygo/
 dist/
 /.deveco
+/target
+

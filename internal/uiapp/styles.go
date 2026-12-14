@@ -16,6 +16,7 @@ var (
 	colBorder   = s.Hex("#BDBDBD") // table cell borders
 	colSelected = s.Hex("#E0E0E0") // selected typeahead row
 	colHeading  = s.Hex("#424242") // listing column headings
+	colBlack    = s.Hex("#000000") // listing column headings' text
 	colWhite    = s.Hex("#FFFFFF")
 
 	colConstructor = s.Hex("#ef5350") // C badge
@@ -42,13 +43,26 @@ var (
 	headerStyle = s.Of(s.Width(s.Fill), s.Background(colTopbar)) // padding is dynamic: the window controls' room (header)
 	headerInner = s.Of(s.MaxWidth(1100), s.Width(s.Fill), s.Align(s.Center))
 
-	// The title-bar navigation buttons: transparent over the blue bar,
-	// with white chevrons as the header's other glyphs, and a faint
-	// white wash when hovered or pressed.
-	navButtonStyle = s.Of(s.Background(s.Transparent), s.BorderWidth(0),
-		s.Radius(6), s.TextColor(colWhite),
+	// The circular title-bar buttons: 28×28 with a 14 radius over the
+	// blue bar, white glyphs, a faint white wash when hovered or
+	// pressed, dimmed glyphs when disabled. The close button washes red.
+	navButtonStyle = s.Of(s.Width(28), s.Height(28), s.Radius(14), s.Padding(0),
+		s.Background(s.Transparent), s.BorderWidth(0), s.TextColor(colWhite),
+		s.Align(s.Center), s.Justify(s.Center),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.15))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.25))))
+
+	windowButtonStyle = s.Of(s.Width(28), s.Height(28), s.Radius(14), s.Padding(0),
+		s.Background(s.Transparent), s.BorderWidth(0), s.TextColor(colWhite),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.15))),
+		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.25))))
+
+	windowCloseStyle = s.Of(s.Width(28), s.Height(28), s.Radius(14), s.Padding(0),
+		s.Background(s.Transparent), s.BorderWidth(0), s.TextColor(colWhite),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(s.Hex("#E8112D"))),
+		s.Pressed(s.Background(s.Hex("#C42B1C"))))
 
 	// The hero paints above the listings that follow it in the scroll:
 	// the typeahead, floating out of the hero, must not be painted under
@@ -71,8 +85,10 @@ var (
 			s.BoxShadow{Y: 4, Blur: 3, Color: s.RGBA(0, 0, 0, 0.23)}))
 
 	listingStyle = s.Of(s.MaxWidth(900), s.Width(s.Fill), s.MarginX(s.AutoMargin), s.MarginTop(30), s.MarginBottom(60))
-	colHeadingSt = s.Of(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(colHeading), s.MarginBottom(12))
+	// The listing column headings: the heaviest weight there is, black.
+	colHeadingSt = s.Of(s.FontSize(17), s.FontWeight(s.Black), s.TextColor(colBlack), s.MarginBottom(12))
 	listItemSt   = s.Of(s.TextColor(colLink), s.FontSize(16), s.MarginBottom(8))
+	moreRowSt    = s.Of(s.TextColor(colLink), s.FontSize(16), s.FontWeight(s.Bold), s.MarginBottom(8))
 
 	pageStyle = s.Of(s.MaxWidth(1100), s.Width(s.Fill), s.MarginX(s.AutoMargin),
 		s.MarginY(24), s.PaddingX(24))
