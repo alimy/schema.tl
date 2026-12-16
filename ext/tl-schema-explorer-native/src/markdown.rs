@@ -1,42 +1,10 @@
+//! Parses Telegram-schema Markdown documentation with pulldown-cmark
+//! and exports the block/inline AST as JSON for the TSX renderer.
+
 use std::ops::Range;
-use std::rc::Rc;
 
-use gpui_kit::*;
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
-
-use super::theme;
-
-/// The in-app link callback: it receives the link's href.
-type LinkCallback = Rc<dyn Fn(&str, &mut Window, &mut App)>;
-
-/// Callback invoked when an in-app link (e.g. `/method/...`) inside
-/// rendered markdown is clicked. External http(s) links are opened by
-/// the renderer itself.
-#[derive(Clone)]
-pub struct LinkHandler(LinkCallback);
-
-impl LinkHandler {
-    pub fn new(f: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self {
-        LinkHandler(Rc::new(f))
-    }
-}
-
-impl Default for LinkHandler {
-    fn default() -> Self {
-        LinkHandler(Rc::new(|_, _, _| {}))
-    }
-}
-
-/// Renders a markdown document as a list of block elements, the web
-/// app's markdown.View equivalent.
-pub fn render_markdown(md: &str, links: &LinkHandler) -> Vec<AnyElement> {
-    let blocks = parse_blocks(md);
-    let mut id = 0usize;
-    blocks
-        .iter()
-        .map(|block| render_block(block, links, &mut id))
-        .collect()
-}
+use serde::Serialize;
 
 /// A parsed inline span: bold, italic, inline code or link.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -71,7 +39,7 @@ impl Flat {
 enum Block {
     Paragraph(Flat),
     /// Heading with its font size in pixels: 24/20/16 bold for h1-h3.
-    Heading(f32, Flat),
+    Heading(u32, Flat),
     Code(String),
     Quote(Vec<Block>),
     List {
@@ -80,6 +48,121 @@ enum Block {
         items: Vec<Vec<Block>>,
     },
     Rule,
+}
+
+/// One inline text run range with its style flags, in UTF-16 offsets.
+#[derive(Serialize)]
+struct SpanAst {
+    start: usize,
+    end: usize,
+    strong: bool,
+    emph: bool,
+    code: bool,
+    link: bool,
+}
+
+/// One link range in the flattened inline text, in UTF-16 offsets.
+#[derive(Serialize)]
+struct LinkAst {
+    start: usize,
+    end: usize,
+    url: String,
+}
+
+/// Flattened inline content of a paragraph or heading.
+#[derive(Serialize)]
+struct InlineAst {
+    text: String,
+    spans: Vec<SpanAst>,
+    links: Vec<LinkAst>,
+}
+
+/// A block-level node exported to TSX.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum BlockAst {
+    Paragraph {
+        inline: InlineAst,
+    },
+    Heading {
+        size: u32,
+        inline: InlineAst,
+    },
+    Code {
+        text: String,
+    },
+    Quote {
+        blocks: Vec<BlockAst>,
+    },
+    List {
+        ordered: bool,
+        start: u64,
+        items: Vec<Vec<BlockAst>>,
+    },
+    Rule,
+}
+
+/// Converts a byte offset at a char boundary to a UTF-16 code-unit offset.
+fn utf16_offset(text: &str, byte: usize) -> usize {
+    text[..byte].encode_utf16().count()
+}
+
+impl Flat {
+    fn to_ast(&self) -> InlineAst {
+        InlineAst {
+            text: self.text.clone(),
+            spans: self
+                .spans
+                .iter()
+                .map(|(range, flags)| SpanAst {
+                    start: utf16_offset(&self.text, range.start),
+                    end: utf16_offset(&self.text, range.end),
+                    strong: flags.strong,
+                    emph: flags.emph,
+                    code: flags.code,
+                    link: flags.link,
+                })
+                .collect(),
+            links: self
+                .links
+                .iter()
+                .map(|(range, url)| LinkAst {
+                    start: utf16_offset(&self.text, range.start),
+                    end: utf16_offset(&self.text, range.end),
+                    url: url.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+fn block_to_ast(block: Block) -> BlockAst {
+    match block {
+        Block::Paragraph(flat) => BlockAst::Paragraph {
+            inline: flat.to_ast(),
+        },
+        Block::Heading(size, flat) => BlockAst::Heading {
+            size,
+            inline: flat.to_ast(),
+        },
+        Block::Code(text) => BlockAst::Code { text },
+        Block::Quote(blocks) => BlockAst::Quote {
+            blocks: blocks.into_iter().map(block_to_ast).collect(),
+        },
+        Block::List {
+            ordered,
+            start,
+            items,
+        } => BlockAst::List {
+            ordered,
+            start,
+            items: items
+                .into_iter()
+                .map(|item| item.into_iter().map(block_to_ast).collect())
+                .collect(),
+        },
+        Block::Rule => BlockAst::Rule,
+    }
 }
 
 /// The parser's stack frames.
@@ -95,7 +178,7 @@ enum Frame {
         flags: Flags,
         flags_stack: Vec<Flags>,
         link_stack: Vec<(usize, String)>,
-        heading: Option<f32>,
+        heading: Option<u32>,
     },
     Code(String),
 }
@@ -291,11 +374,11 @@ fn parse_blocks(md: &str) -> Vec<Block> {
     }
 }
 
-fn heading_size(level: HeadingLevel) -> f32 {
+fn heading_size(level: HeadingLevel) -> u32 {
     match level {
-        HeadingLevel::H1 => 24.,
-        HeadingLevel::H2 => 20.,
-        HeadingLevel::H3 | HeadingLevel::H4 | HeadingLevel::H5 | HeadingLevel::H6 => 16.,
+        HeadingLevel::H1 => 24,
+        HeadingLevel::H2 => 20,
+        HeadingLevel::H3 | HeadingLevel::H4 | HeadingLevel::H5 | HeadingLevel::H6 => 16,
     }
 }
 
@@ -311,201 +394,112 @@ fn append_block(stack: &mut [Frame], block: Block) {
     }
 }
 
-/// The base text style of a markdown block.
-fn text_style(size: f32, color: Hsla, weight: FontWeight) -> TextStyle {
-    TextStyle {
-        font_size: px(size).into(),
-        color,
-        font_weight: weight,
-        line_height: relative(1.5),
-        ..Default::default()
-    }
+/// Renders a markdown document to the JSON block AST.
+pub fn render_ast_json(md: &str) -> String {
+    let ast: Vec<BlockAst> = parse_blocks(md).into_iter().map(block_to_ast).collect();
+    serde_json::to_string(&ast).expect("markdown AST always serializes")
 }
 
-fn render_block(block: &Block, links: &LinkHandler, id: &mut usize) -> AnyElement {
-    match block {
-        Block::Paragraph(flat) => div()
-            .mb_3()
-            .child(render_inline(
-                flat,
-                text_style(16., theme::color(theme::COL_TEXT), FontWeight::default()),
-                links,
-                id,
-            ))
-            .into_any_element(),
-        Block::Heading(size, flat) => div()
-            .mt_4()
-            .mb_3()
-            .child(render_inline(
-                flat,
-                text_style(*size, theme::color(theme::COL_HEADING), FontWeight::BOLD),
-                links,
-                id,
-            ))
-            .into_any_element(),
-        Block::Code(code) => div()
-            .mb_3()
-            .rounded_md()
-            .bg(theme::color(theme::COL_BG))
-            .px_3()
-            .py_2()
-            .font_family(theme::FONT_MONO)
-            .text_sm()
-            .text_color(theme::color(theme::COL_TEXT))
-            .child(code.clone())
-            .into_any_element(),
-        Block::Quote(blocks) => div()
-            .mb_3()
-            .border_l_2()
-            .border_color(theme::color(theme::COL_BORDER))
-            .pl_3()
-            .flex()
-            .flex_col()
-            .children(render_blocks(blocks, links, id))
-            .into_any_element(),
-        Block::List {
-            ordered,
-            start,
-            items,
-        } => div()
-            .mb_3()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .children(items.iter().enumerate().map(|(ix, item)| {
-                let marker = if *ordered {
-                    format!("{}.", start + ix as u64)
-                } else {
-                    "•".to_string()
-                };
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .min_w(px(18.))
-                            .text_color(theme::color(theme::COL_TEXT))
-                            .child(marker),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .children(render_blocks(item, links, id)),
-                    )
-            }))
-            .into_any_element(),
-        Block::Rule => div()
-            .mb_3()
-            .h_px()
-            .w_full()
-            .bg(theme::color(theme::COL_BORDER))
-            .into_any_element(),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
 
-fn render_blocks(blocks: &[Block], links: &LinkHandler, id: &mut usize) -> Vec<AnyElement> {
-    blocks
-        .iter()
-        .map(|block| render_block(block, links, id))
-        .collect()
-}
-
-/// Renders flattened inline content as a styled (and, when it contains
-/// links, clickable) text element.
-fn render_inline(flat: &Flat, base: TextStyle, links: &LinkHandler, id: &mut usize) -> AnyElement {
-    if flat.text.is_empty() {
-        return div().into_any_element();
+    fn ast(md: &str) -> Value {
+        serde_json::from_str(&render_ast_json(md)).expect("valid AST JSON")
     }
-    let runs = build_runs(flat, &base);
-    let styled = StyledText::new(flat.text.clone()).with_runs(runs);
-    if flat.links.is_empty() {
-        return styled.into_any_element();
-    }
-    *id += 1;
-    let ranges: Vec<Range<usize>> = flat.links.iter().map(|(range, _)| range.clone()).collect();
-    let urls: Vec<String> = flat.links.iter().map(|(_, url)| url.clone()).collect();
-    let handler = links.0.clone();
-    InteractiveText::new(SharedString::from(format!("md-link-{}", *id)), styled)
-        .on_click(ranges, move |ix, window, cx| {
-            let url = urls[ix].as_str();
-            if url.starts_with("http://") || url.starts_with("https://") {
-                cx.open_url(url);
-            } else if url.starts_with('/') {
-                handler(url, window, cx);
-            }
-        })
-        .into_any_element()
-}
 
-/// Builds the text runs of flattened inline content: bold, italic,
-/// inline code and link styling, coalescing adjacent equal runs.
-fn build_runs(flat: &Flat, base: &TextStyle) -> Vec<TextRun> {
-    let mut runs: Vec<TextRun> = Vec::new();
-    for (range, flags) in &flat.spans {
-        if range.is_empty() {
-            continue;
-        }
-        let run = TextRun {
-            len: range.len(),
-            font: Font {
-                family: if flags.code {
-                    theme::FONT_MONO.into()
-                } else {
-                    base.font_family.clone()
-                },
-                features: base.font_features.clone(),
-                fallbacks: base.font_fallbacks.clone(),
-                weight: if flags.strong {
-                    FontWeight::BOLD
-                } else {
-                    base.font_weight
-                },
-                style: if flags.emph {
-                    FontStyle::Italic
-                } else {
-                    base.font_style
-                },
-            },
-            color: if flags.link {
-                theme::color(theme::COL_LINK)
-            } else {
-                base.color
-            },
-            background_color: if flags.code {
-                Some(theme::color(theme::COL_BG))
-            } else {
-                None
-            },
-            underline: if flags.link {
-                Some(UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(theme::color(theme::COL_LINK)),
-                    wavy: false,
-                })
-            } else {
-                None
-            },
-            strikethrough: None,
+    #[test]
+    fn empty_document_is_empty() {
+        assert_eq!(ast(""), Value::Array(vec![]));
+    }
+
+    #[test]
+    fn paragraph_inline_flags_and_links() {
+        let v = ast("plain **bold** *em* `code` [site](https://example.com)");
+        let blocks = v.as_array().unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["type"], "paragraph");
+        let inline = &blocks[0]["inline"];
+        assert_eq!(
+            inline["text"],
+            "plain bold em code site"
+        );
+        let spans = inline["spans"].as_array().unwrap();
+        let find = |text: &str| {
+            // Find the span covering the given substring by char offsets.
+            let full = inline["text"].as_str().unwrap();
+            let byte_start = full.find(text).unwrap();
+            let byte_end = byte_start + text.len();
+            let u16_start = full[..byte_start].encode_utf16().count();
+            let u16_end = full[..byte_end].encode_utf16().count();
+            spans.iter().find(|s| {
+                s["start"].as_u64() == Some(u16_start as u64)
+                    && s["end"].as_u64() == Some(u16_end as u64)
+            }).cloned().unwrap_or_else(|| panic!("no span for {text:?}: {spans:?}"))
         };
-        let coalesce = match runs.last() {
-            Some(last) => {
-                last.font.family == run.font.family
-                    && last.font.weight == run.font.weight
-                    && last.font.style == run.font.style
-                    && last.color == run.color
-                    && last.background_color == run.background_color
-                    && last.underline == run.underline
-            }
-            None => false,
-        };
-        if coalesce {
-            runs.last_mut().unwrap().len += run.len;
-        } else {
-            runs.push(run);
-        }
+        assert_eq!(find("bold")["strong"], true);
+        assert_eq!(find("em")["emph"], true);
+        assert_eq!(find("code")["code"], true);
+        assert_eq!(find("site")["link"], true);
+        let links = inline["links"].as_array().unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0]["url"], "https://example.com");
+        let full = inline["text"].as_str().unwrap();
+        let start = full.find("site").unwrap();
+        let s = full[..start].encode_utf16().count();
+        let e = full[..start + "site".len()].encode_utf16().count();
+        assert_eq!(links[0]["start"], s);
+        assert_eq!(links[0]["end"], e);
     }
-    runs
+
+    #[test]
+    fn unicode_offsets_are_utf16() {
+        // Each CJK char is 1 UTF-16 unit and 3 UTF-8 bytes; 😀 is 2 UTF-16
+        // units and 4 UTF-8 bytes.
+        let v = ast("中文 😀 **加粗**");
+        let inline = &v[0]["inline"];
+        assert_eq!(inline["text"], "中文 😀 加粗");
+        let spans = inline["spans"].as_array().unwrap();
+        let bold = spans.iter().find(|s| s["strong"] == true).unwrap();
+        assert_eq!(bold["start"], 6); // 2 + 1 + 2 + 1
+        assert_eq!(bold["end"], 8);
+        assert_eq!(inline["text"].as_str().unwrap().encode_utf16().count(), 8);
+    }
+
+    #[test]
+    fn image_renders_alt_text_only() {
+        let v = ast("before ![alt text](https://example.com/a.png) after");
+        let inline = &v[0]["inline"];
+        assert_eq!(inline["text"], "before alt text after");
+        assert!(inline["links"].as_array().unwrap().is_empty());
+        let spans = inline["spans"].as_array().unwrap();
+        assert!(spans.iter().all(|s| s["link"] == false));
+    }
+
+    #[test]
+    fn headings_code_quote_list_rule() {
+        let md = "# Title\n\n## Sub\n\n### Small\n\n```\ncode line\n```\n\n> quoted **text**\n\n- one\n- two\n\n3. three\n4. four\n\n---\n";
+        let v = ast(md);
+        let blocks = v.as_array().unwrap();
+        assert_eq!(blocks[0]["type"], "heading");
+        assert_eq!(blocks[0]["size"], 24);
+        assert_eq!(blocks[1]["type"], "heading");
+        assert_eq!(blocks[1]["size"], 20);
+        assert_eq!(blocks[2]["type"], "heading");
+        assert_eq!(blocks[2]["size"], 16);
+        let code = blocks.iter().find(|b| b["type"] == "code").unwrap();
+        assert_eq!(code["text"], "code line\n");
+        let quote = blocks.iter().find(|b| b["type"] == "quote").unwrap();
+        assert_eq!(quote["blocks"].as_array().unwrap().len(), 1);
+        assert_eq!(quote["blocks"][0]["type"], "paragraph");
+        let lists: Vec<&Value> = blocks.iter().filter(|b| b["type"] == "list").collect();
+        assert_eq!(lists.len(), 2);
+        assert_eq!(lists[0]["ordered"], false);
+        assert_eq!(lists[0]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(lists[1]["ordered"], true);
+        assert_eq!(lists[1]["start"], 3);
+        assert_eq!(lists[1]["items"].as_array().unwrap().len(), 2);
+        assert!(blocks.iter().any(|b| b["type"] == "rule"));
+    }
 }

@@ -424,7 +424,7 @@ fn test_build_example_bool() {
 /// Smoke-tests the loader against the real embedded resources.
 #[test]
 fn test_load_real_schema() {
-    let json = include_str!("../../resources/schema.json");
+    let json = super::SCHEMA_JSON;
     let s = Schema::load(json, Box::new(EmbeddedDocs)).expect("load real schema");
     assert!(
         s.methods.len() >= 800 && s.constructors.len() >= 1500,

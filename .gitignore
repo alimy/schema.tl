@@ -1,25 +1,9 @@
-# Rust
-/target
-Cargo.lock.orig
-
-# Binaries
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-
-# Go (legacy-go/ kept as reference only)
-*.out
-*.test
-
-.idea
-tl-explorer
-release/
-
-# mygo desktop app
-build/
+.DS_Store
+*.log
+.nsh/
+target/
+ext/**/target/
+.idea/
+.vscode/
+.deveco/
 .mygo/
-dist/
-
-/.deveco

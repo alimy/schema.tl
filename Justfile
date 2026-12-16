@@ -1,38 +1,33 @@
-# TL-Schema Explorer — Rust/gpui-kit build tasks.
-# Replaces the Go version's Makefile; managed with `just` (justfile.systems).
+default: build
 
-default: check
+# Type-check the TSX and the Rust (workspace) code.
+check:
+	nsh check
 
-# Runs the app (debug profile).
-run *ARGS:
-    cargo run -- {{ARGS}}
-
-# Runs the app in release mode.
-run-release *ARGS:
-    cargo run --release -- {{ARGS}}
-
-# Builds the app in release mode.
+# Build the app bundle for the host platform.
 build:
-    cargo build --release
+	nsh build
 
-# Runs all unit tests.
+# Run Rust unit tests and headless TSX tests.
 test:
-    cargo test
+	nsh test
 
-# Checks with clippy (all targets, warnings fatal to keep the tree clean).
-vet:
-    cargo clippy --all-targets -- -D warnings
+# Run the desktop app on Linux.
+run:
+	nsh run --target linux
 
-# Formats all sources.
+# Package the desktop app for Linux.
+package:
+	nsh package --target linux
+
+# Format Rust code.
 fmt:
-    cargo fmt --all
+	cd ext/tl-schema-explorer-native && cargo fmt --all
 
-# Formats, vets and tests in one go.
-check: fmt vet test
+# Lint Rust code.
+lint:
+	cd ext/tl-schema-explorer-native && cargo clippy --all-targets -- -D warnings
 
-# Formats, vets and builds in release mode.
-all: fmt vet build
-
-# Cleans build artifacts.
+# Clean build artifacts.
 clean:
-    cargo clean
+	rm -rf .nsh target ext/tl-schema-explorer-native/target

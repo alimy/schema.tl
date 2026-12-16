@@ -5,7 +5,7 @@ pub mod search;
 mod schema_test;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
@@ -16,6 +16,18 @@ use crate::docs_embed;
 /// mirrors LAYER_NUMBER from the original js/schema.js (layer 233).
 /// Update it whenever resources/schema.json is refreshed.
 pub const LAYER: u32 = 233;
+
+/// The embedded `schema.json` source.
+pub const SCHEMA_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/schema.json"
+));
+
+/// The embedded `schema.tl` source.
+pub const SCHEMA_TL: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/schema.tl"
+));
 
 /// A single parameter of a constructor or method.
 #[derive(Deserialize, Clone, Debug)]
@@ -186,10 +198,19 @@ pub fn to_hex(id: i64) -> String {
     format!("{:x}", id as u32)
 }
 
-/// Loads the embedded resources/schema.json.
+/// Loads the embedded resources/schema.json, caching the parsed schema
+/// for the lifetime of the process.
 pub fn load_embedded() -> Result<Arc<Schema>> {
-    let json = include_str!("../../resources/schema.json");
-    let schema = Schema::load(json, Box::new(EmbeddedDocs))
-        .map_err(|e| anyhow!("load embedded schema: {}", e))?;
-    Ok(Arc::new(schema))
+    static EMBEDDED: OnceLock<Arc<Schema>> = OnceLock::new();
+    if let Some(schema) = EMBEDDED.get() {
+        return Ok(Arc::clone(schema));
+    }
+    let schema = Arc::new(
+        Schema::load(SCHEMA_JSON, Box::new(EmbeddedDocs))
+            .map_err(|e| anyhow!("load embedded schema: {}", e))?,
+    );
+    match EMBEDDED.set(Arc::clone(&schema)) {
+        Ok(()) => Ok(schema),
+        Err(_) => Ok(EMBEDDED.get().map(Arc::clone).unwrap_or(schema)),
+    }
 }

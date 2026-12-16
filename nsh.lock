@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "tl-schema-explorer-native",
+      "version": "0.1.0",
+      "path": "ext/tl-schema-explorer-native",
+      "module": "tl-schema-explorer-native"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "TL-Schema Explorer",
+  "id": "com.example.tlschemaexplorer",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "tl-schema-explorer-native": {
+      "path": "ext/tl-schema-explorer-native"
+    }
+  }
+}
