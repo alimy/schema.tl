@@ -250,8 +250,7 @@ impl SchemaApi {
             return Ok(None);
         };
         let path = append_extension(path, ext);
-        std::fs::write(&path, data)
-            .map_err(|e| format!("write {}: {e}", path.display()))?;
+        std::fs::write(&path, data).map_err(|e| format!("write {}: {e}", path.display()))?;
         Ok(Some(path.to_string_lossy().into_owned()))
     }
 }
@@ -318,21 +317,17 @@ mod tests {
         assert_eq!(v["emptyText"], "This constructor has no fields.");
         assert!(v["params"].as_array().unwrap().len() > 5);
 
-        let v: Value = serde_json::from_str(&SchemaApi::detail(
-            "type".to_string(),
-            "Update".to_string(),
-        ))
-        .unwrap();
+        let v: Value =
+            serde_json::from_str(&SchemaApi::detail("type".to_string(), "Update".to_string()))
+                .unwrap();
         assert_eq!(v["found"], true);
         assert_eq!(v["kind"], "type");
         assert_eq!(v["title"], "Update");
         assert!(v["constructors"].as_array().unwrap().len() >= 10);
 
-        let v: Value = serde_json::from_str(&SchemaApi::detail(
-            "method".to_string(),
-            "nope".to_string(),
-        ))
-        .unwrap();
+        let v: Value =
+            serde_json::from_str(&SchemaApi::detail("method".to_string(), "nope".to_string()))
+                .unwrap();
         assert_eq!(v["found"], false);
     }
 
@@ -343,7 +338,11 @@ mod tests {
         let v: Value = serde_json::from_str(&SchemaApi::search("sendMessage".to_string())).unwrap();
         let items = v.as_array().unwrap();
         assert!(!items.is_empty() && items.len() <= 50);
-        assert!(items.iter().any(|i| i["name"] == "messages.sendMessage" && i["kind"] == "method"));
+        assert!(
+            items
+                .iter()
+                .any(|i| i["name"] == "messages.sendMessage" && i["kind"] == "method")
+        );
 
         let v: Value = serde_json::from_str(&SchemaApi::catalog()).unwrap();
         let methods = v["methods"].as_array().unwrap();
@@ -356,7 +355,10 @@ mod tests {
 
     #[test]
     fn route_titles() {
-        assert_eq!(SchemaApi::route_title("home".into(), "".into()), "TL-Schema Explorer");
+        assert_eq!(
+            SchemaApi::route_title("home".into(), "".into()),
+            "TL-Schema Explorer"
+        );
         assert_eq!(
             SchemaApi::route_title("method".into(), "help.getConfig".into()),
             "help.getConfig // TL-Schema Explorer"
@@ -365,7 +367,10 @@ mod tests {
             SchemaApi::route_title("type".into(), "Update".into()),
             "Update // TL-Schema Explorer"
         );
-        assert_eq!(SchemaApi::route_title("type".into(), "NoSuchType".into()), "TL-Schema Explorer");
+        assert_eq!(
+            SchemaApi::route_title("type".into(), "NoSuchType".into()),
+            "TL-Schema Explorer"
+        );
     }
 
     #[test]
@@ -375,11 +380,7 @@ mod tests {
             "bools": {}
         })
         .to_string();
-        let out = SchemaApi::example(
-            "method".into(),
-            "testMethod".into(),
-            values,
-        );
+        let out = SchemaApi::example("method".into(), "testMethod".into(), values);
         // testMethod is only in the fixture; real schema has no such
         // method, so the bridge returns {}.
         assert_eq!(out, "{}");

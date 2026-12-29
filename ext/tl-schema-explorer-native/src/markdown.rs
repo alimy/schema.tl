@@ -179,8 +179,56 @@ enum Frame {
         flags_stack: Vec<Flags>,
         link_stack: Vec<(usize, String)>,
         heading: Option<u32>,
+        /// Set for the inline run implicit in a tight list item (which
+        /// has no Paragraph event to open and close it).
+        implicit: bool,
     },
     Code(String),
+}
+
+/// Makes the top frame an inline run when an inline event arrives
+/// directly inside a block container (a tight list item).
+fn ensure_inline(stack: &mut Vec<Frame>) -> bool {
+    match stack.last() {
+        Some(Frame::Inline { .. }) => true,
+        Some(Frame::Blocks(_)) => {
+            stack.push(Frame::Inline {
+                flat: Flat::default(),
+                flags: Flags::default(),
+                flags_stack: Vec::new(),
+                link_stack: Vec::new(),
+                heading: None,
+                implicit: true,
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Finishes an implicit tight-list-item inline run as a paragraph.
+fn flush_implicit(stack: &mut Vec<Frame>) {
+    let implicit = matches!(stack.last(), Some(Frame::Inline { implicit: true, .. }));
+    if !implicit {
+        return;
+    }
+    let Some(Frame::Inline { flat, .. }) = stack.pop() else {
+        return;
+    };
+    if !flat.text.is_empty() {
+        append_block(stack, Block::Paragraph(flat));
+    }
+}
+
+fn new_inline(heading: Option<u32>) -> Frame {
+    Frame::Inline {
+        flat: Flat::default(),
+        flags: Flags::default(),
+        flags_stack: Vec::new(),
+        link_stack: Vec::new(),
+        heading,
+        implicit: false,
+    }
 }
 
 /// Parses markdown into a block tree, with the default CommonMark
@@ -191,33 +239,40 @@ fn parse_blocks(md: &str) -> Vec<Block> {
     for event in Parser::new(md) {
         match event {
             Event::Start(tag) => match tag {
-                Tag::Paragraph => stack.push(Frame::Inline {
-                    flat: Flat::default(),
-                    flags: Flags::default(),
-                    flags_stack: Vec::new(),
-                    link_stack: Vec::new(),
-                    heading: None,
-                }),
-                Tag::Heading { level, .. } => stack.push(Frame::Inline {
-                    flat: Flat::default(),
-                    flags: Flags::default(),
-                    flags_stack: Vec::new(),
-                    link_stack: Vec::new(),
-                    heading: Some(heading_size(level)),
-                }),
-                Tag::CodeBlock(_) => stack.push(Frame::Code(String::new())),
-                Tag::BlockQuote(_) => stack.push(Frame::Blocks(Vec::new())),
-                Tag::List(start) => stack.push(Frame::List {
-                    ordered: start.is_some(),
-                    start: start.unwrap_or(1),
-                    items: Vec::new(),
-                }),
-                Tag::Item => stack.push(Frame::Blocks(Vec::new())),
+                Tag::Paragraph => {
+                    flush_implicit(&mut stack);
+                    stack.push(new_inline(None));
+                }
+                Tag::Heading { level, .. } => {
+                    flush_implicit(&mut stack);
+                    stack.push(new_inline(Some(heading_size(level))));
+                }
+                Tag::CodeBlock(_) => {
+                    flush_implicit(&mut stack);
+                    stack.push(Frame::Code(String::new()));
+                }
+                Tag::BlockQuote(_) => {
+                    flush_implicit(&mut stack);
+                    stack.push(Frame::Blocks(Vec::new()));
+                }
+                Tag::List(start) => {
+                    flush_implicit(&mut stack);
+                    stack.push(Frame::List {
+                        ordered: start.is_some(),
+                        start: start.unwrap_or(1),
+                        items: Vec::new(),
+                    });
+                }
+                Tag::Item => {
+                    flush_implicit(&mut stack);
+                    stack.push(Frame::Blocks(Vec::new()));
+                }
                 Tag::Strong
                 | Tag::Emphasis
                 | Tag::Strikethrough
                 | Tag::Superscript
                 | Tag::Subscript => {
+                    ensure_inline(&mut stack);
                     if let Some(Frame::Inline {
                         flags, flags_stack, ..
                     }) = stack.last_mut()
@@ -232,6 +287,7 @@ fn parse_blocks(md: &str) -> Vec<Block> {
                     }
                 }
                 Tag::Link { dest_url, .. } => {
+                    ensure_inline(&mut stack);
                     if let Some(Frame::Inline {
                         flat,
                         flags,
@@ -248,6 +304,7 @@ fn parse_blocks(md: &str) -> Vec<Block> {
                 // Images render as their alt text; no inline image
                 // loading in the docs.
                 Tag::Image { .. } => {
+                    ensure_inline(&mut stack);
                     if let Some(Frame::Inline {
                         flags, flags_stack, ..
                     }) = stack.last_mut()
@@ -274,11 +331,13 @@ fn parse_blocks(md: &str) -> Vec<Block> {
                     }
                 }
                 TagEnd::BlockQuote(_) => {
+                    flush_implicit(&mut stack);
                     if let Some(Frame::Blocks(blocks)) = stack.pop() {
                         append_block(&mut stack, Block::Quote(blocks));
                     }
                 }
                 TagEnd::List(_) => {
+                    flush_implicit(&mut stack);
                     if let Some(Frame::List {
                         ordered,
                         start,
@@ -296,6 +355,7 @@ fn parse_blocks(md: &str) -> Vec<Block> {
                     }
                 }
                 TagEnd::Item => {
+                    flush_implicit(&mut stack);
                     if let Some(Frame::Blocks(blocks)) = stack.pop()
                         && let Some(Frame::List { items, .. }) = stack.last_mut()
                     {
@@ -340,34 +400,46 @@ fn parse_blocks(md: &str) -> Vec<Block> {
                 _ => {}
             },
             Event::Text(text) => {
-                if let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut() {
-                    flat.leaf(&text, *flags);
+                if ensure_inline(&mut stack) {
+                    if let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut() {
+                        flat.leaf(&text, *flags);
+                    }
                 } else if let Some(Frame::Code(code)) = stack.last_mut() {
                     code.push_str(&text);
                 }
             }
             Event::Code(text) => {
-                if let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut() {
+                if ensure_inline(&mut stack)
+                    && let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut()
+                {
                     let mut code_flags = *flags;
                     code_flags.code = true;
                     flat.leaf(&text, code_flags);
                 }
             }
             Event::SoftBreak => {
-                if let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut() {
+                if ensure_inline(&mut stack)
+                    && let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut()
+                {
                     flat.leaf(" ", *flags);
                 }
             }
             Event::HardBreak => {
-                if let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut() {
+                if ensure_inline(&mut stack)
+                    && let Some(Frame::Inline { flat, flags, .. }) = stack.last_mut()
+                {
                     flat.leaf("\n", *flags);
                 }
             }
-            Event::Rule => append_block(&mut stack, Block::Rule),
+            Event::Rule => {
+                flush_implicit(&mut stack);
+                append_block(&mut stack, Block::Rule);
+            }
             _ => {}
         }
     }
 
+    flush_implicit(&mut stack);
     match stack.pop() {
         Some(Frame::Blocks(blocks)) => blocks,
         _ => Vec::new(),
@@ -421,10 +493,7 @@ mod tests {
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0]["type"], "paragraph");
         let inline = &blocks[0]["inline"];
-        assert_eq!(
-            inline["text"],
-            "plain bold em code site"
-        );
+        assert_eq!(inline["text"], "plain bold em code site");
         let spans = inline["spans"].as_array().unwrap();
         let find = |text: &str| {
             // Find the span covering the given substring by char offsets.
@@ -433,10 +502,14 @@ mod tests {
             let byte_end = byte_start + text.len();
             let u16_start = full[..byte_start].encode_utf16().count();
             let u16_end = full[..byte_end].encode_utf16().count();
-            spans.iter().find(|s| {
-                s["start"].as_u64() == Some(u16_start as u64)
-                    && s["end"].as_u64() == Some(u16_end as u64)
-            }).cloned().unwrap_or_else(|| panic!("no span for {text:?}: {spans:?}"))
+            spans
+                .iter()
+                .find(|s| {
+                    s["start"].as_u64() == Some(u16_start as u64)
+                        && s["end"].as_u64() == Some(u16_end as u64)
+                })
+                .cloned()
+                .unwrap_or_else(|| panic!("no span for {text:?}: {spans:?}"))
         };
         assert_eq!(find("bold")["strong"], true);
         assert_eq!(find("em")["emph"], true);
@@ -497,9 +570,15 @@ mod tests {
         assert_eq!(lists.len(), 2);
         assert_eq!(lists[0]["ordered"], false);
         assert_eq!(lists[0]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(lists[0]["items"][0][0]["type"], "paragraph");
+        assert_eq!(lists[0]["items"][0][0]["inline"]["text"], "one");
+        assert_eq!(lists[0]["items"][1][0]["inline"]["text"], "two");
         assert_eq!(lists[1]["ordered"], true);
         assert_eq!(lists[1]["start"], 3);
         assert_eq!(lists[1]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(lists[1]["items"][0][0]["type"], "paragraph");
+        assert_eq!(lists[1]["items"][0][0]["inline"]["text"], "three");
+        assert_eq!(lists[1]["items"][1][0]["inline"]["text"], "four");
         assert!(blocks.iter().any(|b| b["type"] == "rule"));
     }
 }
