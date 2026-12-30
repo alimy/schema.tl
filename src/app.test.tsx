@@ -25,6 +25,35 @@ test("home renders header, hero, listings and linux window controls", async () =
   expect(app.viewStyle("id:listing-title-0")).toBeTruthy();
 });
 
+test("home remains usable at the 900x600 minimum window size", async () => {
+  const app = await open("../App.tsx", { platform: "linux", width: 900, height: 600 });
+  const home = app.layout("id:home-link")!;
+  const json = app.layout("id:schema.json")!;
+  const tl = app.layout("id:schema.tl")!;
+  const close = app.layout("id:window-close")!;
+  expect(home.x + home.width).toBeLessThan(json.x);
+  expect(json.x + json.width).toBeLessThan(tl.x);
+  expect(tl.x + tl.width).toBeLessThanOrEqual(900);
+  expect(close.x + close.width).toBeLessThanOrEqual(900);
+  const hero = app.layout("id:hero-search")!;
+  expect(hero.x).toBeGreaterThanOrEqual(0);
+  expect(hero.width).toBe(500);
+  expect(hero.x + hero.width).toBeLessThanOrEqual(900);
+  for (const index of [0, 1, 2]) {
+    const title = app.layout("id:listing-title-" + index)!;
+    expect(title.clipped).toBe(false);
+    expect(title.width).toBeGreaterThan(40);
+    expect(title.x).toBeGreaterThanOrEqual(0);
+    expect(title.x + title.width).toBeLessThanOrEqual(900);
+  }
+  const firstRow = app.layout("id:listing-method-account.acceptAuthorization")!;
+  expect(firstRow.width).toBeGreaterThan(200);
+  expect(firstRow.clipped).toBe(false);
+  expect(app.shows("id:listing-method-account.acceptAuthorization")).toBe(true);
+  expect(app.shows("id:listing-constructor-account.authorizationForm")).toBe(true);
+  expect(app.shows("id:listing-type-AccountDaysTTL")).toBe(true);
+});
+
 test("home search, typeahead, keyboard and navigation, history and title", async () => {
   const app = await open("../App.tsx", { platform: "linux", ...DESKTOP });
   const input = "label:Search the schema";

@@ -42,7 +42,7 @@ Equivalent NSH commands:
 - `nsh check`
 - `nsh build`
 - `nsh test`
-- `nsh run --target linux`
+- `nsh run --target linux --window-size 1100x800` (the dev host's default 390×844 viewport otherwise clips the desktop UI)
 - `nsh package --target linux`
 
 ## Notes

@@ -14,7 +14,7 @@ test:
 
 # Run the desktop app on Linux.
 run:
-	nsh run --target linux
+	RUSTC_WRAPPER=/usr/bin/env nsh run --target linux --window-size 1100x800
 
 # Package the desktop app for Linux.
 package:

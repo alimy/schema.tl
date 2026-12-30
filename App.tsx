@@ -215,7 +215,7 @@ function App() {
       id="main"
       title="TL-Schema Explorer"
       defaultSize={{ width: 1100, height: 800 }}
-      minSize={{ width: 700, height: 500 }}
+      minSize={{ width: 900, height: 600 }}
       titleBar={isMac ? { style: "hidden" } : { style: "default" }}
       frame={isMac ? "default" : "none"}
     >
